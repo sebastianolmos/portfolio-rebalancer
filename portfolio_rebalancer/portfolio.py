@@ -55,11 +55,14 @@ class Portfolio:
                 )
             existing = stocks_by_ticker.get(stock.ticker)
             if existing is not None:
-                if existing.current_price != stock.current_price:
-                    raise ValueError(
-                        f"Conflicting prices for stock {stock.ticker!r}: "
-                        f"{existing.current_price} vs {stock.current_price}."
-                    )
+                if existing is not stock:
+                    existing_price = existing.current_price() if existing.has_price else None
+                    new_price = stock.current_price() if stock.has_price else None
+                    if existing_price != new_price:
+                        raise ValueError(
+                            f"Conflicting prices for stock {stock.ticker!r}: "
+                            f"{existing_price} vs {new_price}."
+                        )
                 return existing
             stocks_by_ticker[stock.ticker] = stock
             return stock
@@ -108,7 +111,7 @@ class Portfolio:
     def total_value(self) -> Decimal:
         """Total market value of all current holdings using latest stock prices."""
         return sum(
-            (shares * stock.current_price for stock, shares in self._holdings.items()),
+            (shares * stock.current_price() for stock, shares in self._holdings.items()),
             ZERO,
         )
 
@@ -121,7 +124,7 @@ class Portfolio:
         if total == ZERO:
             return {}
         return {
-            stock.ticker: (shares * stock.current_price) / total
+            stock.ticker: (shares * stock.current_price()) / total
             for stock, shares in self._holdings.items()
         }
 
@@ -168,7 +171,7 @@ class Portfolio:
         orders: list[TradeOrder] = []
 
         for stock in self._stocks_by_ticker.values():
-            price = stock.current_price
+            price = stock.current_price()
             current_shares = self._holdings.get(stock, ZERO)
             current_value = current_shares * price
             target_weight = self._target_allocation.get(stock, ZERO)

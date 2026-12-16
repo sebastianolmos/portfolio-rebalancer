@@ -56,6 +56,10 @@ def normalize_ticker(ticker: str) -> str:
 class Stock:
     """Represents a tradable stock/instrument and its latest available price.
 
+    ``current_price()`` can both receive a newly available market price
+    (``stock.current_price(Decimal('500.00'))``) and return the latest stored
+    price (``stock.current_price()``).
+
     Equality and hashing are defined solely by the normalized ``ticker`` so
     ``Stock`` instances can serve as stable dictionary keys even when market
     prices change over time.
@@ -63,9 +67,15 @@ class Stock:
 
     __slots__ = ("_ticker", "_price")
 
-    def __init__(self, ticker: str, price: DecimalInput) -> None:
+    def __init__(
+        self,
+        ticker: str,
+        price: DecimalInput | None = None,
+    ) -> None:
         self._ticker = normalize_ticker(ticker)
-        self._price = self._validate_price(price)
+        self._price: Decimal | None = (
+            self._validate_price(price) if price is not None else None
+        )
 
     @staticmethod
     def _validate_price(price: DecimalInput) -> Decimal:
@@ -80,13 +90,28 @@ class Stock:
         return self._ticker
 
     @property
-    def current_price(self) -> Decimal:
-        """Return the last available price for this stock."""
-        return self._price
+    def has_price(self) -> bool:
+        """Return whether a latest available price has been set for this stock."""
+        return self._price is not None
 
-    def update_price(self, new_price: DecimalInput) -> None:
-        """Update the latest available price for this stock."""
-        self._price = self._validate_price(new_price)
+    def current_price(
+        self,
+        last_available_price: DecimalInput | None = None,
+    ) -> Decimal:
+        """Receive/update and return the last available price for this stock.
+
+        If ``last_available_price`` is provided, validates that it is strictly
+        positive, stores it as the latest available price, and returns it.
+        If omitted, returns the last stored price (or raises ``ValueError`` if
+        no price has been received yet).
+        """
+        if last_available_price is not None:
+            self._price = self._validate_price(last_available_price)
+        if self._price is None:
+            raise ValueError(
+                f"No current price available for stock {self._ticker!r}."
+            )
+        return self._price
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, Stock):
@@ -97,7 +122,8 @@ class Stock:
         return hash(self._ticker)
 
     def __repr__(self) -> str:
-        return f"Stock(ticker={self._ticker!r}, current_price={str(self._price)!r})"
+        price_repr = repr(str(self._price)) if self._price is not None else "None"
+        return f"Stock(ticker={self._ticker!r}, current_price={price_repr})"
 
 
 class OrderSide(StrEnum):

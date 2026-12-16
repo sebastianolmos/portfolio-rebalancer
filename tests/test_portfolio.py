@@ -19,9 +19,23 @@ def test_stock_normalizes_ticker_and_exposes_current_price() -> None:
     stock = Stock("  aapl ", "185.50")
 
     assert stock.ticker == "AAPL"
-    assert stock.current_price == Decimal("185.50")
+    assert stock.current_price() == Decimal("185.50")
     assert "AAPL" in repr(stock)
     assert "185.50" in repr(stock)
+
+
+def test_stock_can_be_created_without_price_and_receive_it_via_current_price() -> None:
+    stock = Stock("meta")
+
+    assert not stock.has_price
+    assert "None" in repr(stock)
+    with pytest.raises(ValueError, match="No current price available"):
+        stock.current_price()
+
+    received = stock.current_price("515.75")
+    assert received == Decimal("515.75")
+    assert stock.has_price
+    assert stock.current_price() == Decimal("515.75")
 
 
 def test_stock_equality_and_hash_depend_only_on_normalized_ticker() -> None:
@@ -35,7 +49,7 @@ def test_stock_equality_and_hash_depend_only_on_normalized_ticker() -> None:
     assert s1 != "META"
 
 
-def test_stock_update_price_reflects_dynamically_in_portfolio() -> None:
+def test_stock_current_price_receives_new_price_and_updates_portfolio_dynamically() -> None:
     meta = Stock("META", "500")
     aapl = Stock("AAPL", "200")
     portfolio = Portfolio(
@@ -45,10 +59,10 @@ def test_stock_update_price_reflects_dynamically_in_portfolio() -> None:
 
     assert portfolio.total_value == Decimal("900")
 
-    # Update AAPL from $200 to $250 -> holdings become 500 META + 500 AAPL = 1000 (50/50)
-    aapl.update_price("250")
+    # Receive new AAPL price ($250) -> holdings become 500 META + 500 AAPL = 1000 (50/50)
+    assert aapl.current_price("250") == Decimal("250")
 
-    assert aapl.current_price == Decimal("250")
+    assert aapl.current_price() == Decimal("250")
     assert portfolio.total_value == Decimal("1000")
     assert portfolio.rebalance() == []
 
@@ -71,17 +85,17 @@ def test_stock_rejects_non_positive_or_invalid_decimal_prices(bad_price: int | s
 
     stock = Stock("AAPL", "100")
     with pytest.raises(ValueError):
-        stock.update_price(bad_price)
+        stock.current_price(bad_price)
 
 
-@pytest.mark.parametrize("bad_type_price", [100.0, 0.5, True, False, None])
-def test_stock_rejects_float_bool_and_none_prices(bad_type_price: object) -> None:
+@pytest.mark.parametrize("bad_type_price", [100.0, 0.5, True, False, [100]])
+def test_stock_rejects_float_bool_and_invalid_type_prices(bad_type_price: object) -> None:
     with pytest.raises(TypeError):
         Stock("AAPL", bad_type_price)  # type: ignore[arg-type]
 
     stock = Stock("AAPL", "100")
     with pytest.raises(TypeError):
-        stock.update_price(bad_type_price)  # type: ignore[arg-type]
+        stock.current_price(bad_type_price)  # type: ignore[arg-type]
 
 
 def test_trade_order_is_immutable_and_validates_fields() -> None:
@@ -466,6 +480,27 @@ def test_portfolio_rejects_conflicting_prices_for_same_ticker() -> None:
             holdings={meta_holding: 2},
             target_allocation={meta_target: "0.40", aapl: "0.60"},
         )
+
+
+def test_portfolio_rebalance_works_after_receiving_deferred_stock_prices() -> None:
+    meta = Stock("META")
+    aapl = Stock("AAPL")
+    portfolio = Portfolio(
+        holdings={meta: 2},
+        target_allocation={meta: "0.40", aapl: "0.60"},
+    )
+
+    with pytest.raises(ValueError, match="No current price available"):
+        portfolio.rebalance()
+
+    meta.current_price("500")
+    aapl.current_price("200")
+
+    orders = portfolio.rebalance()
+    assert orders == [
+        TradeOrder(ticker="META", side=OrderSide.SELL, shares=Decimal("1.2"), amount=Decimal("600")),
+        TradeOrder(ticker="AAPL", side=OrderSide.BUY, shares=Decimal("3"), amount=Decimal("600")),
+    ]
 
 
 def test_portfolio_rejects_invalid_container_or_key_types() -> None:
